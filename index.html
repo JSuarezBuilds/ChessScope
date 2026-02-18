@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChessScope — Chess.com Analytics</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f1117; --card: #1a1d27; --border: #2a2d3a;
+      --t1: #e8e9ed; --t2: #8b8fa3; --t3: #5a5e72;
+      --green: #4ade80; --red: #f87171; --yellow: #fbbf24;
+      --blue: #60a5fa; --purple: #a78bfa; --orange: #fb923c; --cyan: #22d3ee;
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--t1); min-height: 100vh; line-height: 1.5; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+    .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+    .header { text-align: center; margin-bottom: 48px; }
+    .header h1 { font-size: 36px; font-weight: 800; letter-spacing: -1px; }
+    .header h1 span { color: var(--green); }
+    .header p { color: var(--t2); font-size: 15px; margin-top: 4px; }
+    .search-form { display: flex; gap: 12px; max-width: 480px; margin: 0 auto 48px; }
+    .search-form input {
+      flex: 1; padding: 14px 20px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); color: var(--t1); font-size: 15px; outline: none; transition: border-color 0.2s;
+    }
+    .search-form input:focus { border-color: var(--green); }
+    .search-form button {
+      padding: 14px 28px; border-radius: 10px; border: none; background: var(--green);
+      color: #0f1117; font-weight: 700; font-size: 15px; cursor: pointer; transition: opacity 0.2s;
+    }
+    .search-form button:disabled { opacity: 0.5; cursor: wait; }
+    .search-form button:hover:not(:disabled) { opacity: 0.9; }
+    .spinner { width: 40px; height: 40px; border: 3px solid var(--border); border-top-color: var(--green); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 16px; }
+    .loading { text-align: center; padding: 40px; }
+    .loading p { color: var(--t2); font-size: 14px; }
+    .error { text-align: center; padding: 20px 24px; border-radius: 12px; background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); color: var(--red); max-width: 480px; margin: 0 auto; }
+    .empty { text-align: center; padding: 60px 0; color: var(--t3); }
+    .empty .icon { font-size: 48px; margin-bottom: 16px; }
+    .empty p { font-size: 15px; }
+    .empty .hint { font-size: 13px; margin-top: 8px; }
+
+    /* Stats grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 32px; }
+    .stat-card { background: var(--card); border-radius: 12px; padding: 20px 24px; border: 1px solid var(--border); }
+    .stat-card .label { color: var(--t2); font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+    .stat-card .value { font-size: 32px; font-weight: 700; line-height: 1.1; }
+    .stat-card .sub { color: var(--t3); font-size: 13px; margin-top: 6px; }
+
+    /* Charts grid */
+    .charts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 32px; }
+    @media (max-width: 860px) { .charts-grid { grid-template-columns: 1fr; } .span-2 { grid-column: span 1 !important; } }
+    .span-2 { grid-column: span 2; }
+    .chart-card { background: var(--card); border-radius: 12px; padding: 24px; border: 1px solid var(--border); }
+    .chart-card h3 { font-size: 15px; font-weight: 600; margin-bottom: 20px; }
+
+    /* Player info */
+    .player-info { display: flex; align-items: center; gap: 16px; margin-bottom: 32px; padding: 16px 0; }
+    .player-info img { width: 56px; height: 56px; border-radius: 12px; border: 2px solid var(--border); }
+    .player-info h2 { font-size: 22px; font-weight: 700; }
+    .player-info p { color: var(--t2); font-size: 13px; }
+
+    /* Bar chart */
+    .bar-chart { display: flex; align-items: flex-end; gap: 4px; height: 180px; padding-top: 20px; position: relative; }
+    .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+    .bar { border-radius: 4px 4px 0 0; width: 100%; min-width: 8px; transition: height 0.3s ease; position: relative; }
+    .bar:hover { opacity: 0.8; }
+    .bar-label { font-size: 9px; color: var(--t3); white-space: nowrap; }
+    .bar-val { font-size: 10px; color: var(--t2); position: absolute; top: -16px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+
+    /* Donut */
+    .donut-wrap { display: flex; align-items: center; justify-content: center; gap: 32px; padding: 20px 0; }
+    .donut-legend { display: flex; flex-direction: column; gap: 12px; }
+    .donut-legend-item { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+    .donut-legend-dot { width: 12px; height: 12px; border-radius: 3px; }
+
+    /* Horizontal stacked bar */
+    .h-bar-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .h-bar-label { width: 60px; font-size: 13px; color: var(--t2); text-align: right; flex-shrink: 0; }
+    .h-bar-track { flex: 1; height: 28px; display: flex; border-radius: 6px; overflow: hidden; background: var(--bg); }
+    .h-bar-count { font-size: 12px; color: var(--t3); width: 40px; flex-shrink: 0; }
+
+    /* Opening table */
+    .opening-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .opening-table th { text-align: left; padding: 8px 12px; color: var(--t2); font-weight: 500; border-bottom: 1px solid var(--border); }
+    .opening-table th:nth-child(2), .opening-table th:nth-child(3) { text-align: center; }
+    .opening-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    .opening-table td:nth-child(2) { text-align: center; color: var(--t2); }
+    .opening-table td:nth-child(3) { text-align: center; font-weight: 600; }
+    .opening-table td:first-child { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wld-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--bg); }
+
+    /* Insight cards */
+    .insights-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .insight-card { background: var(--card); border-radius: 12px; padding: 20px; border: 1px solid var(--border); }
+    .insight-card .insight-label { font-size: 13px; color: var(--t2); margin-bottom: 8px; font-weight: 500; }
+    .insight-card .insight-value { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+    .insight-card .insight-sub { font-size: 13px; }
+
+    .footer { text-align: center; margin-top: 48px; padding: 24px 0; border-top: 1px solid var(--border); color: var(--t3); font-size: 12px; }
+
+    /* SVG chart tooltip */
+    .chart-tooltip { position: absolute; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 12px; pointer-events: none; z-index: 10; white-space: nowrap; display: none; }
+  </style>
+</head>
+<body>
+<div class="container" id="app">
+  <div class="header">
+    <h1>&#9816; Chess<span>Scope</span></h1>
+    <p>Insights you can't get on Chess.com &mdash; powered by their public API</p>
+  </div>
+
+  <form class="search-form" id="searchForm">
+    <input type="text" id="usernameInput" placeholder="Chess.com username" />
+    <button type="submit" id="submitBtn">Analyze</button>
+  </form>
+
+  <div id="loadingEl" class="loading" style="display:none">
+    <div class="spinner"></div>
+    <p id="progressText">Loading...</p>
+  </div>
+  <div id="errorEl" class="error" style="display:none"></div>
+  <div id="emptyEl" class="empty">
+    <div class="icon">&#9816;</div>
+    <p>Enter a Chess.com username to see their analytics</p>
+    <p class="hint">Try: hikaru, gothamchess, magnuscarlsen</p>
+  </div>
+  <div id="dashboard" style="display:none"></div>
+</div>
+
+<script>
+// ─── Helpers ───────────────────────────────────────────
+function parseTimeControl(tc) {
+  if (!tc) return 'other';
+  if (tc.includes('/')) return 'daily';
+  var base = parseInt(tc.split('+')[0], 10);
+  if (base < 180) return 'bullet';
+  if (base < 600) return 'blitz';
+  return 'rapid';
+}
+
+function extractOpening(pgn) {
+  if (!pgn) return 'Unknown';
+  var m = pgn.match(/\[ECOUrl "https:\/\/www\.chess\.com\/openings\/([^"]+)"\]/);
+  if (m) return m[1].replace(/-/g, ' ').replace(/\.\.\./g, '').replace(/\d+$/, '').trim();
+  var e = pgn.match(/\[ECO "([^"]+)"\]/);
+  if (e) return e[1];
+  return 'Unknown';
+}
+
+function getResult(game, username) {
+  var lower = username.toLowerCase();
+  var isWhite = game.white && game.white.username && game.white.username.toLowerCase() === lower;
+  var result = isWhite ? game.white.result : game.black.result;
+  if (result === 'win') return 'win';
+  if (['checkmated','timeout','resigned','abandoned','lose'].indexOf(result) !== -1) return 'loss';
+  return 'draw';
+}
+
+function getPlayerColor(game, username) {
+  return game.white && game.white.username && game.white.username.toLowerCase() === username.toLowerCase() ? 'white' : 'black';
+}
+
+function getRating(game, username) {
+  var lower = username.toLowerCase();
+  return game.white && game.white.username && game.white.username.toLowerCase() === lower ? game.white.rating : game.black.rating;
+}
+
+function fmtDate(ts) { return new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+function getHour(ts) { return new Date(ts * 1000).getHours(); }
+function getDay(ts) { return new Date(ts * 1000).toLocaleDateString('en-US', { weekday: 'short' }); }
+
+// ─── SVG Chart Helpers ─────────────────────────────────
+function createSVG(w, h) {
+  var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('height', h);
+  svg.style.overflow = 'visible';
+  return svg;
+}
+
+function svgEl(tag, attrs) {
+  var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (var k in attrs) el.setAttribute(k, attrs[k]);
+  return el;
+}
+
+function drawAreaChart(container, dataPoints, width, height) {
+  // dataPoints: [{date, rating, color}]
+  if (!dataPoints.length) { container.textContent = 'No data'; return; }
+  var pad = { top: 20, right: 20, bottom: 30, left: 50 };
+  var w = width, h = height;
+  var cw = w - pad.left - pad.right, ch = h - pad.top - pad.bottom;
+  var svg = createSVG(w, h);
+
+  var ratings = dataPoints.map(function(p) { return p.rating; });
+  var minR = Math.min.apply(null, ratings) - 20;
+  var maxR = Math.max.apply(null, ratings) + 20;
+  if (maxR === minR) maxR = minR + 100;
+  var range = maxR - minR;
+
+  function x(i) { return pad.left + (i / (dataPoints.length - 1 || 1)) * cw; }
+  function y(v) { return pad.top + ch - ((v - minR) / range) * ch; }
+
+  // Grid lines
+  for (var g = 0; g <= 4; g++) {
+    var gy = pad.top + (g / 4) * ch;
+    var val = Math.round(maxR - (g / 4) * range);
+    svg.appendChild(svgEl('line', { x1: pad.left, y1: gy, x2: w - pad.right, y2: gy, stroke: '#2a2d3a', 'stroke-dasharray': '3,3' }));
+    svg.appendChild(svgEl('text', { x: pad.left - 8, y: gy + 4, fill: '#5a5e72', 'font-size': '11', 'text-anchor': 'end' }));
+    svg.lastChild.textContent = val;
+  }
+
+  // Group by time control for coloring
+  var tcColors = { bullet: '#f87171', blitz: '#fb923c', rapid: '#60a5fa', daily: '#a78bfa', other: '#8b8fa3' };
+  var tcGroups = {};
+  dataPoints.forEach(function(p, i) {
+    var tc = p.tc || 'other';
+    if (!tcGroups[tc]) tcGroups[tc] = [];
+    tcGroups[tc].push({ i: i, rating: p.rating });
+  });
+
+  // Draw a line for each TC
+  Object.keys(tcGroups).forEach(function(tc) {
+    var pts = tcGroups[tc];
+    if (pts.length < 2) return;
+    var color = tcColors[tc] || '#8b8fa3';
+
+    // Area
+    var areaPath = 'M' + x(pts[0].i) + ',' + y(pts[0].rating);
+    for (var i = 1; i < pts.length; i++) areaPath += ' L' + x(pts[i].i) + ',' + y(pts[i].rating);
+    areaPath += ' L' + x(pts[pts.length - 1].i) + ',' + (pad.top + ch) + ' L' + x(pts[0].i) + ',' + (pad.top + ch) + ' Z';
+
+    var gradId = 'grad_' + tc;
+    var defs = svg.querySelector('defs') || svg.insertBefore(document.createElementNS('http://www.w3.org/2000/svg', 'defs'), svg.firstChild);
+    var grad = svgEl('linearGradient', { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' });
+    var s1 = svgEl('stop', { offset: '0%', 'stop-color': color, 'stop-opacity': '0.25' });
+    var s2 = svgEl('stop', { offset: '100%', 'stop-color': color, 'stop-opacity': '0' });
+    grad.appendChild(s1); grad.appendChild(s2); defs.appendChild(grad);
+
+    svg.appendChild(svgEl('path', { d: areaPath, fill: 'url(#' + gradId + ')' }));
+
+    // Line
+    var linePath = 'M' + x(pts[0].i) + ',' + y(pts[0].rating);
+    for (var i = 1; i < pts.length; i++) linePath += ' L' + x(pts[i].i) + ',' + y(pts[i].rating);
+    svg.appendChild(svgEl('path', { d: linePath, fill: 'none', stroke: color, 'stroke-width': '2' }));
+  });
+
+  // X axis labels (sample ~8)
+  var step = Math.max(1, Math.floor(dataPoints.length / 8));
+  for (var i = 0; i < dataPoints.length; i += step) {
+    svg.appendChild(svgEl('text', { x: x(i), y: h - 6, fill: '#5a5e72', 'font-size': '10', 'text-anchor': 'middle' }));
+    svg.lastChild.textContent = dataPoints[i].date;
+  }
+
+  // Legend
+  var legendY = h + 5;
+  var legendX = pad.left;
+  Object.keys(tcGroups).forEach(function(tc) {
+    svg.appendChild(svgEl('rect', { x: legendX, y: legendY, width: 10, height: 10, rx: 2, fill: tcColors[tc] || '#8b8fa3' }));
+    svg.appendChild(svgEl('text', { x: legendX + 14, y: legendY + 9, fill: '#8b8fa3', 'font-size': '11' }));
+    svg.lastChild.textContent = tc.charAt(0).toUpperCase() + tc.slice(1);
+    legendX += tc.length * 8 + 30;
+  });
+
+  container.appendChild(svg);
+}
+
+function drawDonut(container, data, colors) {
+  // data: [{name, value}], colors: [color]
+  var total = data.reduce(function(s, d) { return s + d.value; }, 0);
+  if (!total) { container.textContent = 'No data'; return; }
+
+  var wrap = document.createElement('div');
+  wrap.className = 'donut-wrap';
+
+  var svg = createSVG(200, 200);
+  var cx = 100, cy = 100, r = 80, ir = 55;
+  var angle = -Math.PI / 2;
+
+  data.forEach(function(d, i) {
+    if (!d.value) return;
+    var pct = d.value / total;
+    var a1 = angle;
+    var a2 = angle + pct * 2 * Math.PI;
+    var large = pct > 0.5 ? 1 : 0;
+
+    var x1o = cx + r * Math.cos(a1), y1o = cy + r * Math.sin(a1);
+    var x2o = cx + r * Math.cos(a2), y2o = cy + r * Math.sin(a2);
+    var x1i = cx + ir * Math.cos(a2), y1i = cy + ir * Math.sin(a2);
+    var x2i = cx + ir * Math.cos(a1), y2i = cy + ir * Math.sin(a1);
+
+    var path = 'M' + x1o + ',' + y1o +
+      ' A' + r + ',' + r + ' 0 ' + large + ' 1 ' + x2o + ',' + y2o +
+      ' L' + x1i + ',' + y1i +
+      ' A' + ir + ',' + ir + ' 0 ' + large + ' 0 ' + x2i + ',' + y2i + ' Z';
+
+    svg.appendChild(svgEl('path', { d: path, fill: colors[i] || '#666' }));
+    angle = a2;
+  });
+
+  // Center text
+  svg.appendChild(svgEl('text', { x: cx, y: cy - 4, fill: '#e8e9ed', 'font-size': '24', 'font-weight': '700', 'text-anchor': 'middle' }));
+  svg.lastChild.textContent = total;
+  svg.appendChild(svgEl('text', { x: cx, y: cy + 16, fill: '#5a5e72', 'font-size': '11', 'text-anchor': 'middle' }));
+  svg.lastChild.textContent = 'games';
+
+  wrap.appendChild(svg);
+
+  var legend = document.createElement('div');
+  legend.className = 'donut-legend';
+  data.forEach(function(d, i) {
+    var row = document.createElement('div');
+    row.className = 'donut-legend-item';
+    row.innerHTML = '<div class="donut-legend-dot" style="background:' + colors[i] + '"></div>' +
+      '<span>' + d.name + ': <strong>' + d.value + '</strong> (' + Math.round(d.value / total * 100) + '%)</span>';
+    legend.appendChild(row);
+  });
+  wrap.appendChild(legend);
+  container.appendChild(wrap);
+}
+
+// ─── API ───────────────────────────────────────────────
+function fetchChessData(username, onProgress) {
+  var headers = { 'Accept': 'application/json' };
+  onProgress('Fetching player profile...');
+
+  return fetch('https://api.chess.com/pub/player/' + encodeURIComponent(username), { headers: headers })
+    .then(function(r) { if (!r.ok) throw new Error('Player not found'); return r.json(); })
+    .then(function(profile) {
+      onProgress('Fetching player stats...');
+      return fetch('https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/stats', { headers: headers })
+        .then(function(r) { return r.json(); })
+        .then(function(stats) {
+          onProgress('Fetching game archives...');
+          return fetch('https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/games/archives', { headers: headers })
+            .then(function(r) { return r.json(); })
+            .then(function(archivesData) {
+              var archives = (archivesData.archives || []).slice(-6);
+              var allGames = [];
+              var chain = Promise.resolve();
+              archives.forEach(function(url, i) {
+                chain = chain.then(function() {
+                  onProgress('Fetching games ' + (i + 1) + '/' + archives.length + '...');
+                  return fetch(url, { headers: headers }).then(function(r) { return r.json(); }).then(function(d) {
+                    allGames = allGames.concat(d.games || []);
+                  }).catch(function() {});
+                });
+              });
+              return chain.then(function() {
+                return { profile: profile, stats: stats, games: allGames };
+              });
+            });
+        });
+    });
+}
+
+// ─── Analytics ─────────────────────────────────────────
+function analyze(data, username) {
+  var games = data.games, stats = data.stats;
+  var u = username.trim();
+
+  var wins = 0, losses = 0, draws = 0;
+  var whiteWins = 0, whiteGames = 0, blackWins = 0, blackGames = 0;
+  var openingMap = {}, hourMap = {}, dayMap = {}, tcPerf = {};
+  var ratingOverTime = [];
+  var currentStreak = { type: null, count: 0 };
+
+  var sorted = games.slice().sort(function(a, b) { return (a.end_time || 0) - (b.end_time || 0); });
+
+  sorted.forEach(function(game) {
+    var result = getResult(game, u);
+    var color = getPlayerColor(game, u);
+    var rating = getRating(game, u);
+    var tc = parseTimeControl(game.time_control);
+    var opening = extractOpening(game.pgn);
+    var hour = game.end_time ? getHour(game.end_time) : null;
+    var day = game.end_time ? getDay(game.end_time) : null;
+
+    if (result === 'win') wins++; else if (result === 'loss') losses++; else draws++;
+    if (color === 'white') { whiteGames++; if (result === 'win') whiteWins++; }
+    else { blackGames++; if (result === 'win') blackWins++; }
+
+    if (game.end_time && rating) ratingOverTime.push({ date: fmtDate(game.end_time), ts: game.end_time, rating: rating, tc: tc });
+
+    if (!tcPerf[tc]) tcPerf[tc] = { wins: 0, losses: 0, draws: 0, total: 0 };
+    tcPerf[tc].total++;
+    if (result === 'win') tcPerf[tc].wins++; else if (result === 'loss') tcPerf[tc].losses++; else tcPerf[tc].draws++;
+
+    if (opening !== 'Unknown') {
+      if (!openingMap[opening]) openingMap[opening] = { wins: 0, losses: 0, draws: 0, total: 0 };
+      openingMap[opening].total++;
+      if (result === 'win') openingMap[opening].wins++; else if (result === 'loss') openingMap[opening].losses++; else openingMap[opening].draws++;
+    }
+
+    if (hour !== null) { if (!hourMap[hour]) hourMap[hour] = { wins: 0, total: 0 }; hourMap[hour].total++; if (result === 'win') hourMap[hour].wins++; }
+    if (day) { if (!dayMap[day]) dayMap[day] = { wins: 0, total: 0 }; dayMap[day].total++; if (result === 'win') dayMap[day].wins++; }
+
+    if (currentStreak.type === result) currentStreak.count++; else currentStreak = { type: result, count: 1 };
+  });
+
+  var total = wins + losses + draws;
+
+  // Sample rating data
+  var ratingChart = [];
+  var step = Math.max(1, Math.floor(ratingOverTime.length / 200));
+  for (var i = 0; i < ratingOverTime.length; i += step) ratingChart.push(ratingOverTime[i]);
+
+  // Openings
+  var openings = Object.keys(openingMap).map(function(name) {
+    var d = openingMap[name];
+    return { name: name, total: d.total, wins: d.wins, losses: d.losses, draws: d.draws, winRate: (d.wins / d.total) * 100, drawRate: (d.draws / d.total) * 100, lossRate: (d.losses / d.total) * 100 };
+  }).sort(function(a, b) { return b.total - a.total; }).slice(0, 15);
+
+  // Hours
+  var hourData = [];
+  for (var h = 0; h < 24; h++) {
+    var hd = hourMap[h] || { wins: 0, total: 0 };
+    hourData.push({ hour: (h < 10 ? '0' : '') + h + ':00', winRate: hd.total ? Math.round((hd.wins / hd.total) * 100) : 0, games: hd.total });
+  }
+
+  // Days
+  var dayOrder = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  var dayData = dayOrder.map(function(d) {
+    var dd = dayMap[d] || { wins: 0, total: 0 };
+    return { day: d, winRate: dd.total ? Math.round((dd.wins / dd.total) * 100) : 0, games: dd.total };
+  });
+
+  // TC data
+  var tcData = Object.keys(tcPerf).map(function(tc) {
+    var d = tcPerf[tc];
+    return { name: tc.charAt(0).toUpperCase() + tc.slice(1), wins: d.wins, losses: d.losses, draws: d.draws, total: d.total };
+  }).sort(function(a, b) { return b.total - a.total; });
+
+  // Ratings
+  var ratings = {};
+  Object.keys(stats).forEach(function(key) {
+    if (stats[key] && stats[key].last && stats[key].last.rating) {
+      ratings[key.replace('chess_', '').replace('_', ' ')] = stats[key].last.rating;
+    }
+  });
+
+  // Best/worst
+  var openingsMin = openings.filter(function(o) { return o.total >= 5; });
+  var bestOpening = openingsMin.length ? openingsMin.reduce(function(a, b) { return a.winRate > b.winRate ? a : b; }) : null;
+  var worstOpening = openingsMin.length ? openingsMin.reduce(function(a, b) { return a.winRate < b.winRate ? a : b; }) : null;
+  var hoursMin = hourData.filter(function(h) { return h.games >= 3; });
+  var bestHour = hoursMin.length ? hoursMin.reduce(function(a, b) { return a.winRate > b.winRate ? a : b; }) : null;
+  var worstHour = hoursMin.length ? hoursMin.reduce(function(a, b) { return a.winRate < b.winRate ? a : b; }) : null;
+
+  return {
+    total: total, wins: wins, losses: losses, draws: draws,
+    winRate: Math.round((wins / total) * 100),
+    whiteWinRate: whiteGames ? Math.round((whiteWins / whiteGames) * 100) : 0,
+    blackWinRate: blackGames ? Math.round((blackWins / blackGames) * 100) : 0,
+    whiteGames: whiteGames, blackGames: blackGames,
+    ratingChart: ratingChart, openings: openings, hourData: hourData, dayData: dayData, tcData: tcData,
+    ratings: ratings, currentStreak: currentStreak,
+    bestOpening: bestOpening, worstOpening: worstOpening, bestHour: bestHour, worstHour: worstHour
+  };
+}
+
+// ─── Render Dashboard ──────────────────────────────────
+function renderDashboard(data, a) {
+  var db = document.getElementById('dashboard');
+  db.innerHTML = '';
+  db.style.display = 'block';
+  db.className = 'fade-in';
+
+  // Player info
+  var pi = document.createElement('div');
+  pi.className = 'player-info';
+  pi.innerHTML = (data.profile.avatar ? '<img src="' + data.profile.avatar + '" alt="">' : '') +
+    '<div><h2>' + esc(data.profile.username) + '</h2><p>' + a.total + ' games analyzed &middot; Last 6 months</p></div>';
+  db.appendChild(pi);
+
+  // Stat cards
+  var sg = document.createElement('div');
+  sg.className = 'stats-grid';
+
+  var streakIcon = a.currentStreak.type === 'win' ? '&#128293;' : '&#10052;';
+  var streakLetter = a.currentStreak.type === 'win' ? 'W' : a.currentStreak.type === 'loss' ? 'L' : 'D';
+  var streakColor = a.currentStreak.type === 'win' ? 'var(--green)' : a.currentStreak.type === 'loss' ? 'var(--red)' : 'var(--yellow)';
+
+  var cards = [
+    { label: '&#9813; Win Rate', value: a.winRate + '%', sub: a.wins + 'W / ' + a.losses + 'L / ' + a.draws + 'D', color: a.winRate >= 50 ? 'var(--green)' : 'var(--red)' },
+    { label: '&#9812; As White', value: a.whiteWinRate + '%', sub: a.whiteGames + ' games', color: 'var(--t1)' },
+    { label: '&#9818; As Black', value: a.blackWinRate + '%', sub: a.blackGames + ' games', color: 'var(--t2)' },
+    { label: streakIcon + ' Streak', value: a.currentStreak.count + ' ' + streakLetter, sub: 'Current ' + (a.currentStreak.type || '') + ' streak', color: streakColor },
+  ];
+
+  var rKeys = Object.keys(a.ratings);
+  for (var ri = 0; ri < Math.min(2, rKeys.length); ri++) {
+    cards.push({ label: '&#9733; ' + rKeys[ri], value: a.ratings[rKeys[ri]], sub: '', color: 'var(--t1)' });
+  }
+
+  cards.forEach(function(c) {
+    var div = document.createElement('div');
+    div.className = 'stat-card';
+    div.innerHTML = '<div class="label">' + c.label + '</div><div class="value" style="color:' + c.color + '">' + c.value + '</div>' + (c.sub ? '<div class="sub">' + c.sub + '</div>' : '');
+    sg.appendChild(div);
+  });
+  db.appendChild(sg);
+
+  // Charts
+  var cg = document.createElement('div');
+  cg.className = 'charts-grid';
+
+  // Rating over time
+  var ratingCard = makeCard('Rating Over Time', true);
+  drawAreaChart(ratingCard.body, a.ratingChart, 700, 260);
+  cg.appendChild(ratingCard.el);
+
+  // Results donut
+  var donutCard = makeCard('Results Breakdown');
+  drawDonut(donutCard.body, [
+    { name: 'Wins', value: a.wins },
+    { name: 'Losses', value: a.losses },
+    { name: 'Draws', value: a.draws }
+  ], ['#4ade80', '#f87171', '#fbbf24']);
+  cg.appendChild(donutCard.el);
+
+  // TC performance (horizontal stacked bars)
+  var tcCard = makeCard('Performance by Time Control');
+  var maxTC = Math.max.apply(null, a.tcData.map(function(d) { return d.total; })) || 1;
+  a.tcData.forEach(function(d) {
+    var row = document.createElement('div');
+    row.className = 'h-bar-row';
+    var wp = (d.wins / maxTC) * 100, dp = (d.draws / maxTC) * 100, lp = (d.losses / maxTC) * 100;
+    row.innerHTML = '<div class="h-bar-label">' + d.name + '</div>' +
+      '<div class="h-bar-track"><div style="width:' + wp + '%;background:var(--green)"></div><div style="width:' + dp + '%;background:var(--yellow)"></div><div style="width:' + lp + '%;background:var(--red);border-radius:0 6px 6px 0"></div></div>' +
+      '<div class="h-bar-count">' + d.total + '</div>';
+    tcCard.body.appendChild(row);
+  });
+  cg.appendChild(tcCard.el);
+
+  // Win rate by hour
+  var hourCard = makeCard('Win Rate by Time of Day', true);
+  drawBarChart(hourCard.body, a.hourData.map(function(h) { return { label: h.hour, value: h.winRate, games: h.games }; }), 700, 200);
+  cg.appendChild(hourCard.el);
+
+  // Win rate by day
+  var dayCard = makeCard('Win Rate by Day of Week');
+  drawBarChart(dayCard.body, a.dayData.map(function(d) { return { label: d.day, value: d.winRate, games: d.games }; }), 400, 200);
+  cg.appendChild(dayCard.el);
+
+  // Openings table
+  var opCard = makeCard('Top Openings', true);
+  if (a.openings.length) {
+    var tbl = document.createElement('table');
+    tbl.className = 'opening-table';
+    tbl.innerHTML = '<thead><tr><th>Opening</th><th>Games</th><th>Win%</th><th style="width:120px">W/D/L</th></tr></thead>';
+    var tbody = document.createElement('tbody');
+    a.openings.forEach(function(o) {
+      var tr = document.createElement('tr');
+      var winColor = o.winRate >= 55 ? 'var(--green)' : o.winRate <= 45 ? 'var(--red)' : 'var(--yellow)';
+      tr.innerHTML = '<td>' + esc(o.name) + '</td><td>' + o.total + '</td><td style="color:' + winColor + '">' + Math.round(o.winRate) + '%</td>' +
+        '<td><div class="wld-bar"><div style="width:' + o.winRate + '%;background:var(--green)"></div><div style="width:' + o.drawRate + '%;background:var(--yellow)"></div><div style="width:' + o.lossRate + '%;background:var(--red)"></div></div></td>';
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    opCard.body.appendChild(tbl);
+  } else {
+    opCard.body.textContent = 'No opening data found';
+  }
+  cg.appendChild(opCard.el);
+
+  db.appendChild(cg);
+
+  // Insights
+  var ig = document.createElement('div');
+  ig.className = 'insights-grid';
+  if (a.bestOpening) ig.appendChild(makeInsight('&#9989; Best Opening', a.bestOpening.name, Math.round(a.bestOpening.winRate) + '% win rate (' + a.bestOpening.total + ' games)', 'var(--green)'));
+  if (a.worstOpening) ig.appendChild(makeInsight('&#10060; Worst Opening', a.worstOpening.name, Math.round(a.worstOpening.winRate) + '% win rate (' + a.worstOpening.total + ' games)', 'var(--red)'));
+  if (a.bestHour) ig.appendChild(makeInsight('&#9200; Best Time to Play', a.bestHour.hour, a.bestHour.winRate + '% win rate (' + a.bestHour.games + ' games)', 'var(--green)'));
+  if (a.worstHour) ig.appendChild(makeInsight('&#128564; Worst Time to Play', a.worstHour.hour, a.worstHour.winRate + '% win rate (' + a.worstHour.games + ' games)', 'var(--red)'));
+  db.appendChild(ig);
+
+  // Footer
+  var ft = document.createElement('div');
+  ft.className = 'footer';
+  ft.textContent = 'ChessScope \u00B7 Data from Chess.com Public API \u00B7 No login required';
+  db.appendChild(ft);
+}
+
+function drawBarChart(container, data, width, height) {
+  var pad = { top: 20, right: 10, bottom: 28, left: 40 };
+  var svg = createSVG(width, height);
+  var cw = width - pad.left - pad.right;
+  var ch = height - pad.top - pad.bottom;
+  var barW = Math.max(6, (cw / data.length) - 3);
+
+  // Grid
+  for (var g = 0; g <= 4; g++) {
+    var gy = pad.top + (g / 4) * ch;
+    var val = 100 - (g / 4) * 100;
+    svg.appendChild(svgEl('line', { x1: pad.left, y1: gy, x2: width - pad.right, y2: gy, stroke: '#2a2d3a', 'stroke-dasharray': '3,3' }));
+    svg.appendChild(svgEl('text', { x: pad.left - 6, y: gy + 4, fill: '#5a5e72', 'font-size': '10', 'text-anchor': 'end' }));
+    svg.lastChild.textContent = val + '%';
+  }
+
+  data.forEach(function(d, i) {
+    var x = pad.left + (i / data.length) * cw + (cw / data.length - barW) / 2;
+    var barH = (d.value / 100) * ch;
+    var y = pad.top + ch - barH;
+    var color = d.games === 0 ? '#2a2d3a' : d.value >= 55 ? '#4ade80' : d.value >= 45 ? '#fbbf24' : '#f87171';
+    var opacity = d.games === 0 ? 0.3 : 0.85;
+
+    svg.appendChild(svgEl('rect', { x: x, y: y, width: barW, height: Math.max(barH, 1), rx: 3, fill: color, opacity: opacity }));
+
+    // Label
+    if (data.length <= 12 || i % 2 === 0) {
+      svg.appendChild(svgEl('text', { x: x + barW / 2, y: height - 6, fill: '#5a5e72', 'font-size': data.length > 12 ? '8' : '11', 'text-anchor': 'middle' }));
+      svg.lastChild.textContent = d.label;
+    }
+  });
+  container.appendChild(svg);
+}
+
+function makeCard(title, span2) {
+  var el = document.createElement('div');
+  el.className = 'chart-card' + (span2 ? ' span-2' : '');
+  var h3 = document.createElement('h3');
+  h3.textContent = title;
+  el.appendChild(h3);
+  var body = document.createElement('div');
+  el.appendChild(body);
+  return { el: el, body: body };
+}
+
+function makeInsight(label, value, sub, subColor) {
+  var div = document.createElement('div');
+  div.className = 'insight-card';
+  div.innerHTML = '<div class="insight-label">' + label + '</div><div class="insight-value">' + esc(value) + '</div><div class="insight-sub" style="color:' + subColor + '">' + sub + '</div>';
+  return div;
+}
+
+function esc(s) {
+  var d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ─── Wire up ───────────────────────────────────────────
+var form = document.getElementById('searchForm');
+var input = document.getElementById('usernameInput');
+var btn = document.getElementById('submitBtn');
+var loadingEl = document.getElementById('loadingEl');
+var progressText = document.getElementById('progressText');
+var errorEl = document.getElementById('errorEl');
+var emptyEl = document.getElementById('emptyEl');
+var dashboard = document.getElementById('dashboard');
+
+form.addEventListener('submit', function(e) {
+  e.preventDefault();
+  var username = input.value.trim();
+  if (!username) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Loading...';
+  loadingEl.style.display = 'block';
+  errorEl.style.display = 'none';
+  emptyEl.style.display = 'none';
+  dashboard.style.display = 'none';
+
+  fetchChessData(username, function(msg) { progressText.textContent = msg; })
+    .then(function(data) {
+      if (!data.games.length) throw new Error('No games found for this player');
+      var a = analyze(data, username);
+      loadingEl.style.display = 'none';
+      renderDashboard(data, a);
+    })
+    .catch(function(err) {
+      loadingEl.style.display = 'none';
+      errorEl.style.display = 'block';
+      errorEl.textContent = err.message || 'Failed to fetch data';
+    })
+    .finally(function() {
+      btn.disabled = false;
+      btn.textContent = 'Analyze';
+    });
+});
+</script>
+</body>
+</html>
